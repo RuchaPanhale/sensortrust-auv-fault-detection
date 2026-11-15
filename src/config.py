@@ -22,6 +22,16 @@ SLOW_SPEED: float = 0.6     # speed on one leg, so the route has a speed change 
 SIM_ACCEL_STD: float = 0.01 # small random acceleration so motion isn't perfectly smooth [m/s^2]
 
 # ----------------------------------------------------------------------
+# Route (lawnmower survey pattern)
+# ----------------------------------------------------------------------
+LEG_LENGTH: float = 100.0     # length of each straight survey leg [m]
+LEG_SPACING: float = 25.0     # sideways distance between legs [m]; turn radius = half of this
+N_LEGS: int = 6               # number of straight legs
+SLOW_LEG_INDEX: int = 2       # this leg (0 = first) is driven at SLOW_SPEED
+SPEED_GAIN: float = 0.5       # how quickly the vehicle moves toward its target speed [1/s]
+MAX_ACCEL: float = 0.05       # limit on along-track speed change [m/s^2]
+
+# ----------------------------------------------------------------------
 # Sensors
 # ----------------------------------------------------------------------
 SIGMA_V: float = 0.05          # velocity sensor noise, per axis [m/s]
