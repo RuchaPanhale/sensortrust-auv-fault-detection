@@ -60,6 +60,7 @@ BIAS_AXIS: int = 0                # bias on x-axis only (0 = x, 1 = y); simpler 
 # ----------------------------------------------------------------------
 ALPHA: float = 0.01           # per-test significance level (99% chi-square thresholds)
 NIS_WINDOW_N: int = 10        # D1 windowed test: sum of last N velocity NIS values
+STUCK_MIN_RUN: int = 3        # D1 stuck rule: flag after this many identical readings in a row
 FEATURE_WINDOW_W: int = 20    # D2 Isolation Forest: sliding window length [steps]
 TARGET_FALSE_ALARM: float = 0.01  # both detectors tuned to flag ~1% of healthy steps
 
