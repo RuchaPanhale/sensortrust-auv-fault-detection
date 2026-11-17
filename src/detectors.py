@@ -30,11 +30,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from scipy.stats import chi2
+from sklearn.ensemble import IsolationForest
 
 from src import config
 from src.estimator import FilterResult, run_filter
 from src.faults import FAULT_TYPES, inject_fault
+from src.features import FEATURE_NAMES, identical_run_length, window_features
 from src.metrics import detection_delay as first_detection_delay
 from src.simulator import SensorData, simulate_sensors, simulate_truth
 
@@ -282,6 +285,89 @@ def false_alarm_rates(scores: dict[str, np.ndarray], thr: D1Thresholds) -> dict[
     rates["any"] = _union_rate(scores, thr)
     return rates
 
+# ----------------------------------------------------------------------
+# D2: learned detector (Isolation Forest on window features)
+# ----------------------------------------------------------------------
+# Isolation Forest idea: build many random trees that split the data with
+# random cuts. A point that is unusual gets "isolated" (ends up alone) after
+# only a few cuts; a normal point sits in a crowd and needs many cuts. The
+# average number of cuts becomes an anomaly score. We train it ONLY on
+# healthy runs, so "unusual" means "unlike healthy driving".
+D2_N_TREES: int = 200   # more trees = smoother scores; 200 is plenty for 8 features
+
+
+def healthy_feature_table(seeds) -> pd.DataFrame:
+    """Window features of every step of the healthy (fault-free) runs `seeds`."""
+    parts = []
+    for seed in seeds:
+        sensors = simulate_sensors(simulate_truth(seed))
+        parts.append(window_features(sensors, run_filter(sensors)))
+    return pd.concat(parts, ignore_index=True)
+
+
+def train_d2(seeds=config.TRAIN_SEEDS, random_state: int = 0) -> IsolationForest:
+    """Fit an Isolation Forest on healthy training runs only.
+
+    Args:
+        seeds: healthy training runs (TRAIN_SEEDS; never validation or test seeds).
+        random_state: seed for the forest's random cuts (reproducible).
+    """
+    X = healthy_feature_table(seeds)
+    model = IsolationForest(n_estimators=D2_N_TREES, random_state=random_state)
+    model.fit(X.to_numpy())
+    return model
+
+
+def d2_scores(model: IsolationForest, sensors: SensorData, reference: FilterResult) -> np.ndarray:
+    """Anomaly score per step: HIGHER = more unusual (unitless).
+
+    sklearn's score_samples() is higher for NORMAL points, so we flip the sign.
+    """
+    X = window_features(sensors, reference).to_numpy()
+    return -model.score_samples(X)
+
+
+def calibrate_d2(model: IsolationForest, seeds=config.VAL_SEEDS,
+                 target: float = config.TARGET_FALSE_ALARM) -> float:
+    """Threshold so that a fraction `target` of healthy validation steps is flagged.
+
+    D2 has one score, so this is simply the (1 - target) quantile of the
+    healthy validation scores (D1 needed bisection because it has 3 rules).
+    The missing rule never fires on healthy runs, so it uses none of the budget.
+    """
+    scores = []
+    for seed in seeds:
+        sensors = simulate_sensors(simulate_truth(seed))
+        scores.append(d2_scores(model, sensors, run_filter(sensors)))
+    return float(np.quantile(np.concatenate(scores), 1.0 - target))
+
+
+def run_d2(model: IsolationForest, threshold: float, sensors: SensorData,
+           reference: FilterResult, use_stuck_rule: bool = config.D2_USE_STUCK_RULE) -> np.ndarray:
+    """D2 flags per step: anomaly score above threshold, OR reading missing
+    (OR, optionally, the same stuck rule D1 has).
+
+    The missing rule is the same trivial rule D1 has, so both detectors
+    handle NaN readings identically (fair comparison). The stuck rule is
+    optional because the Isolation Forest itself cannot learn it: on healthy
+    training runs "identical readings in a row" is ALWAYS 1, and a forest
+    can only split on features that vary in its training data.
+
+    Args:
+        model: trained Isolation Forest.
+        threshold: from calibrate_d2().
+        sensors: raw (possibly faulty) sensor data.
+        reference: FIXED-trust filter output on the same data.
+        use_stuck_rule: also flag STUCK_MIN_RUN identical readings in a row.
+
+    Returns:
+        Boolean flags, shape (N,).
+    """
+    flagged = d2_scores(model, sensors, reference) > threshold
+    flagged |= np.any(np.isnan(sensors.vel_meas), axis=1)              # missing rule
+    if use_stuck_rule:
+        flagged |= identical_run_length(sensors.vel_meas) >= config.STUCK_MIN_RUN
+    return flagged
 
 # ----------------------------------------------------------------------
 # Quick look

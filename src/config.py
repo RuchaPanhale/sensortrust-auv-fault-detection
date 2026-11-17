@@ -64,6 +64,7 @@ STUCK_MIN_RUN: int = 3        # D1 stuck rule: flag after this many identical re
 FEATURE_WINDOW_W: int = 20    # D2 Isolation Forest: sliding window length [steps]
 TARGET_FALSE_ALARM: float = 0.01  # both detectors tuned to flag ~1% of healthy steps
 D1_USE_WINDOW: bool = False   # D1 window rule switched off (kept in code; see learning notes, Step 2.2b)
+D2_USE_STUCK_RULE: bool = False  # give D2 the same "identical readings" rule as D1? (decision pending, Step 3.2)
 
 # ----------------------------------------------------------------------
 # Trust adjustment
@@ -77,7 +78,7 @@ TRUST_MODE: str = "inflate"   # "inflate" (multiply R_v by R_INFLATION_K) or "sk
 # Random seeds (separate ranges so training, tuning and testing never overlap)
 # ----------------------------------------------------------------------
 TRAIN_SEEDS = range(0, 50)        # healthy runs used to train D2
-VAL_SEEDS = range(100, 130)       # healthy runs used to set detector thresholds
+VAL_SEEDS = range(100, 200)       # healthy runs used to set detector thresholds (100 runs: stable 1% tail, see Step 2.5)
 TEST_SEEDS = range(1000, 1050)    # runs used for all reported results
 
 
