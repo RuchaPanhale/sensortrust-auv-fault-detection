@@ -35,6 +35,7 @@ from scipy.stats import chi2
 from src import config
 from src.estimator import FilterResult, run_filter
 from src.faults import FAULT_TYPES, inject_fault
+from src.metrics import detection_delay as first_detection_delay
 from src.simulator import SensorData, simulate_sensors, simulate_truth
 
 D1_RULES = ("step", "window", "fix", "stuck", "missing")
@@ -202,14 +203,6 @@ def run_d1_scores(sensors: SensorData, result: FilterResult) -> dict[str, np.nda
         for name in D1_RULES:
             scores[name][k] = out[name]
     return scores
-
-
-def first_detection_delay(t: np.ndarray, flags: np.ndarray, labels: np.ndarray) -> float:
-    """Seconds from fault onset to the first flag inside the fault window (NaN if missed)."""
-    hits = np.flatnonzero(flags & labels)
-    if len(hits) == 0:
-        return float("nan")
-    return float(t[hits[0]] - t[labels][0])
 
 
 # ----------------------------------------------------------------------

@@ -70,6 +70,7 @@ D1_USE_WINDOW: bool = False   # D1 window rule switched off (kept in code; see l
 # ----------------------------------------------------------------------
 R_INFLATION_K: float = 100.0  # multiply velocity noise R_v by this when the sensor is flagged
 RECOVERY_M: int = 10          # consecutive normal windows needed before trust is restored
+EVAL_RECOVERY_S: float = 120.0  # metrics: RMSE also measured over fault window + this many seconds after it [s]
 TRUST_MODE: str = "inflate"   # "inflate" (multiply R_v by R_INFLATION_K) or "skip" (ignore flagged readings)
 
 # ----------------------------------------------------------------------
