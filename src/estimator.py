@@ -11,7 +11,12 @@ Each step:
   3. UPDATE with the position fix (only when one arrives).
 
 At every update we also save the innovation (measurement minus prediction)
-and its covariance S. The detectors in Week 2 are built on these.
+and its covariance S. The detectors are built on these.
+
+Trust adjustment (Step 2.3): run_filter can take a per-step array of
+detector flags. While the velocity sensor is "under suspicion", its noise
+R_v is inflated by R_INFLATION_K (or its readings are skipped), so the
+filter leans on its motion model and the position fixes instead.
 """
 
 from dataclasses import dataclass
@@ -118,6 +123,8 @@ class FilterResult:
         innov_p: position-fix innovation [m], shape (N, 2); NaN if no fix.
         S_p: position innovation covariance, shape (N, 2, 2).
         nis_p: position-fix NIS, shape (N,); NaN if no fix.
+        reduced: True where trust in the velocity sensor was reduced, shape (N,).
+            All False for the fixed-trust filter.
     """
     x: np.ndarray
     P: np.ndarray
@@ -127,22 +134,46 @@ class FilterResult:
     innov_p: np.ndarray
     S_p: np.ndarray
     nis_p: np.ndarray
+    reduced: np.ndarray
 
 
-def run_filter(sensors: SensorData, q: float = config.Q_ACCEL) -> FilterResult:
-    """Run the Kalman filter with FIXED trust in the velocity sensor.
+def run_filter(sensors: SensorData, q: float = config.Q_ACCEL,
+               flags: np.ndarray | None = None,
+               mode: str = config.TRUST_MODE,
+               k_inflate: float = config.R_INFLATION_K,
+               recovery_m: int = config.RECOVERY_M) -> FilterResult:
+    """Run the Kalman filter, with fixed trust or with trust adjustment.
 
     Step 0 initialises the state from the first position fix and the first
     velocity reading. From step 1 on: predict, then velocity update (if the
     reading is not NaN), then position update (if a fix arrives).
 
+    Trust adjustment (only if `flags` is given):
+      - The decision at step k uses the detector flag from step k-1, i.e.
+        only information that existed before this step's update (no peeking;
+        costs 0.5 s of delay).
+      - A flag puts the sensor "under suspicion": R_v is multiplied by
+        k_inflate (mode "inflate") or the reading is ignored (mode "skip").
+      - Recovery (hysteresis): trust is restored only after `recovery_m`
+        consecutive unflagged steps, so one quiet step in the middle of a
+        fault does not switch trust back on.
+      - Missing readings (NaN) are always skipped, flagged or not.
+
     Args:
-        sensors: noisy readings from simulate_sensors().
+        sensors: noisy readings from simulate_sensors() (possibly faulty).
         q: process noise intensity [m^2/s^3].
+        flags: detector output, True = "sensor looks abnormal", shape (N,).
+            None = fixed trust (the plain filter, configurations C1/C2).
+        mode: "inflate" or "skip".
+        k_inflate: factor for R_v while trust is reduced (mode "inflate").
+        recovery_m: consecutive unflagged steps needed to restore trust.
 
     Returns:
-        FilterResult with estimates, innovations and NIS for every step.
+        FilterResult with estimates, innovations, NIS and the reduced-trust mask.
     """
+    if mode not in ("inflate", "skip"):
+        raise ValueError(f"mode must be 'inflate' or 'skip', got {mode!r}")
+
     n, dt = len(sensors.vel_meas), config.DT
     F, Q = make_F(dt), make_Q(dt, q)
     R_v = config.SIGMA_V**2 * np.eye(2)
@@ -156,18 +187,37 @@ def run_filter(sensors: SensorData, q: float = config.Q_ACCEL) -> FilterResult:
     innov_p = np.full((n, 2), np.nan)
     S_p = np.full((n, 2, 2), np.nan)
     nis_p = np.full(n, np.nan)
+    reduced = np.zeros(n, dtype=bool)
 
     # Initialise from the first measurements, with matching uncertainty.
     x = np.concatenate([sensors.pos_fix[0], sensors.vel_meas[0]])
     P = np.diag([config.SIGMA_P**2, config.SIGMA_P**2, config.SIGMA_V**2, config.SIGMA_V**2])
     xs[0], Ps[0] = x, P
 
+    suspicious = False   # is the velocity sensor currently under suspicion?
+    calm_steps = 0       # unflagged steps in a row since the last flag
+
     for k in range(1, n):
+        # --- Trust decision for this step (uses the flag from step k-1) ---
+        if flags is not None:
+            if flags[k - 1]:
+                suspicious, calm_steps = True, 0
+            elif suspicious:
+                calm_steps += 1
+                if calm_steps >= recovery_m:
+                    suspicious = False       # enough calm steps: trust restored
+        reduced[k] = suspicious
+
         x, P = kf_predict(x, P, F, Q)
 
         z_v = sensors.vel_meas[k]
         if not np.any(np.isnan(z_v)):          # missing readings (NaN) are skipped
-            x, P, innov_v[k], S_v[k], nis_v[k] = kf_update(x, P, z_v, H_V, R_v)
+            if not suspicious:
+                x, P, innov_v[k], S_v[k], nis_v[k] = kf_update(x, P, z_v, H_V, R_v)
+            elif mode == "inflate":
+                # Bigger R_v -> smaller Kalman gain -> the reading barely moves the estimate.
+                x, P, innov_v[k], S_v[k], nis_v[k] = kf_update(x, P, z_v, H_V, k_inflate * R_v)
+            # mode == "skip": do nothing; the filter coasts on its prediction.
 
         if sensors.has_fix[k]:
             x, P, innov_p[k], S_p[k], nis_p[k] = kf_update(x, P, sensors.pos_fix[k], H_P, R_p)
@@ -175,7 +225,7 @@ def run_filter(sensors: SensorData, q: float = config.Q_ACCEL) -> FilterResult:
         xs[k], Ps[k] = x, P
 
     return FilterResult(x=xs, P=Ps, innov_v=innov_v, S_v=S_v, nis_v=nis_v,
-                        innov_p=innov_p, S_p=S_p, nis_p=nis_p)
+                        innov_p=innov_p, S_p=S_p, nis_p=nis_p, reduced=reduced)
 
 
 def position_error(truth: TruthRun, result: FilterResult) -> np.ndarray:

@@ -63,12 +63,14 @@ NIS_WINDOW_N: int = 10        # D1 windowed test: sum of last N velocity NIS val
 STUCK_MIN_RUN: int = 3        # D1 stuck rule: flag after this many identical readings in a row
 FEATURE_WINDOW_W: int = 20    # D2 Isolation Forest: sliding window length [steps]
 TARGET_FALSE_ALARM: float = 0.01  # both detectors tuned to flag ~1% of healthy steps
+D1_USE_WINDOW: bool = False   # D1 window rule switched off (kept in code; see learning notes, Step 2.2b)
 
 # ----------------------------------------------------------------------
 # Trust adjustment
 # ----------------------------------------------------------------------
 R_INFLATION_K: float = 100.0  # multiply velocity noise R_v by this when the sensor is flagged
 RECOVERY_M: int = 10          # consecutive normal windows needed before trust is restored
+TRUST_MODE: str = "inflate"   # "inflate" (multiply R_v by R_INFLATION_K) or "skip" (ignore flagged readings)
 
 # ----------------------------------------------------------------------
 # Random seeds (separate ranges so training, tuning and testing never overlap)
