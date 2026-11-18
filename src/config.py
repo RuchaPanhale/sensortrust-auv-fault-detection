@@ -64,7 +64,7 @@ STUCK_MIN_RUN: int = 3        # D1 stuck rule: flag after this many identical re
 FEATURE_WINDOW_W: int = 20    # D2 Isolation Forest: sliding window length [steps]
 TARGET_FALSE_ALARM: float = 0.01  # both detectors tuned to flag ~1% of healthy steps
 D1_USE_WINDOW: bool = False   # D1 window rule switched off (kept in code; see learning notes, Step 2.2b)
-D2_USE_STUCK_RULE: bool = False  # give D2 the same "identical readings" rule as D1? (decision pending, Step 3.2)
+D2_USE_STUCK_RULE: bool = True   # D2 also gets D1's "identical readings" rule (decision 2026-11-17: B main, pure D2 as extra row)
 
 # ----------------------------------------------------------------------
 # Trust adjustment
