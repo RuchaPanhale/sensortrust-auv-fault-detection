@@ -2,7 +2,7 @@
 
 **Sensor fault detection and reliability-aware state estimation for a simulated underwater vehicle**
 
-*MS termination project (one credit) · Rucha Panhale · Advisor: Prof. Zhang · November 2026*
+*MS termination project · Rucha Abhay Panhale · Advisor: Prof. Shiqi Zhang · Binghamton University, State University of New York · December 2026*
 
 Underwater vehicles cannot use GPS while submerged. They estimate their position by integrating a velocity sensor (such as a Doppler velocity log), corrected by occasional position fixes. If the velocity sensor starts to fail, the position estimate drifts away from the truth, sometimes without any obvious warning.
 
@@ -26,8 +26,8 @@ The project builds a full simulation pipeline in Python. It compares a **statist
 *Mean whole-run position RMSE (root-mean-square error). Both detectors are calibrated to about 1% false alarms on healthy runs. Measured on the test runs: D1 1.3%, D2 1.1%.*
 
 - **Detection works.** Reducing trust in a flagged sensor cuts the position error by **40–60%** for bias and stuck faults. Both detectors beat the fixed-trust filter in **50 of 50** runs (Wilcoxon signed-rank test, p < 0.0001).
-- **Machine learning does not win.** On the default bias, D1 and D2 are statistically indistinguishable (p = 0.24). D1 is clearly better for fast bias (5.84 vs 7.61 m), late bias (3.81 vs 5.49 m) and stuck faults (50/50 runs each). D2 is better only for a very slow bias (2.60 vs 2.78 m).
-- **Why D2 falls behind:** it detects "bias **plus a U-turn**" rather than bias. 47 of its 49 bias detections happen during a U-turn. When the fault happens on a straight leg, D2 catches **3/50** runs, while D1 catches **36/50**.
+- **Machine learning does not win.** On the default bias, D1 and D2 are statistically indistinguishable (p = 0.24). D1 is clearly better for fast bias (5.84 vs 7.61 m), late bias (3.81 vs 5.49 m) and the default stuck fault (50/50 runs each). D2 is better only for a very slow bias (2.60 vs 2.78 m).
+- **Why D2 falls behind:** it detects "bias **plus a U-turn**" rather than bias. In the default condition, 47 of its 49 detections first happen during a U-turn. When the fault happens on a straight leg, D2 catches **3/50** runs, while D1 catches **36/50**.
 - **False alarms are not free.** On healthy runs, trust adjustment costs a small but statistically real amount of accuracy (+0.04 m for D1, +0.07 m for D2, median).
 
 ![Position error over time](results/final_error_over_time.png)
@@ -52,10 +52,10 @@ flowchart LR
 |---|---|
 | **Simulator** (`src/simulator.py`) | 2D vehicle on a lawnmower survey route: 6 straight legs of 100 m joined by smooth half-circle U-turns, one slow leg (0.6 m/s instead of 1.0 m/s), 600 s at Δt = 0.5 s. Velocity sensor noise is 0.05 m/s per axis. Position fixes have 2 m noise per axis and arrive every 30 s. |
 | **Faults** (`src/faults.py`) | **Bias**: grows at 0.002 m/s per second, reaching 0.24 m/s after 120 s. **Stuck**: the reading freezes at its value at fault onset. **Missing**: no data (NaN). Default fault: onset 150 s, duration 120 s. Fault labels are used **only** for scoring. |
-| **Kalman filter** (`src/estimator.py`) | Linear filter with state [px, py, vx, vy], a constant-velocity model and white-noise acceleration (q = 0.001 m²/s³). It records the innovation, its covariance S and the **NIS** (normalized innovation squared) at every update. On healthy runs the filter is consistent: mean velocity NIS ≈ 2.3 and position-fix NIS ≈ 2.0, against a theoretical 2. |
+| **Kalman filter** (`src/estimator.py`) | Linear filter with state [px, py, vx, vy], a constant-velocity model and white-noise acceleration (q = 0.001 m²/s³). It records the innovation, its covariance S and the **NIS** (normalized innovation squared) at every update. On a healthy run (seed 0) the filter is consistent: mean velocity NIS 2.30 and position-fix NIS 2.04, against a theoretical 2. |
 | **D1 – statistical detector** (`src/detectors.py`) | Rules on the filter's own surprise scores: per-step velocity NIS, position-fix NIS (catches the slowly growing bias that the filter "absorbs"), 3 identical readings in a row (stuck), and NaN readings (missing). Thresholds are calibrated on 100 healthy validation runs to 1% false alarms. |
 | **D2 – learned detector** (`src/features.py`, `src/detectors.py`) | Isolation Forest (200 trees, scikit-learn) on 8 features computed over a 10 s sliding window: mean and max NIS, mean innovation per axis, reading jitter, largest jump, identical-reading run length, latest position-fix NIS. Trained **only on healthy runs**, with its threshold calibrated to 1% false alarms. It shares the simple stuck and missing rules with D1 (see below). |
-| **Trust adjustment** (`src/estimator.py`) | While a sensor is flagged, its noise R_v is multiplied by 100: the filter still listens, but 10× less. Trust is restored only after 10 calm steps (hysteresis). The decision at step k uses the flag from step k−1, so there is no peeking. |
+| **Trust adjustment** (`src/estimator.py`) | While a sensor is flagged, its noise R_v is multiplied by 100, so the sensor is treated as 10× noisier: the filter still listens, but much less. Trust is restored only after 10 calm steps (hysteresis). The decision at step k uses the flag from step k−1, so there is no peeking. |
 | **Metrics** (`src/metrics.py`) | Precision, recall, false-alarm rate, after-fault flag rate, detection delay, RMSE, max error, and RMSE over the fault window plus 120 s of recovery. A hand-checked self-test covers every metric. |
 | **Experiments** (`experiments/`) | 5 conditions × 4 methods × 50 test runs, paired comparisons and Wilcoxon signed-rank tests, final figures and tables. |
 
@@ -125,7 +125,7 @@ These came out of the experiments rather than being planned up front. They are p
 | Bias onset | Fault window has a U-turn | D1 detected | D2 detected | D2 first flags on a U-turn |
 |---|---|---|---|---|
 | 150 s | yes | 48/50 | 49/50 | 47/49 |
-| 300 s | no | 36/50 | **3/50** | – |
+| 300 s | no | 36/50 | **3/50** | 0/3 |
 
 *D2's threshold (0.621) is set by healthy U-turns. On straight legs a bias only lifts its score to about 0.50–0.57; on a turn it reaches about 0.68.*
 
@@ -150,7 +150,6 @@ sensortrust/
 │   ├── trust_demo.py      # demo: fixed trust vs D1 + trust adjustment
 │   └── d2_demo.py         # demo: train D2 and compare its detection with D1
 ├── results/               # generated figures (.png), CSVs and final_tables.md
-├── report/
 ├── requirements.txt
 └── README.md
 ```
@@ -199,7 +198,7 @@ Every run is seeded (`numpy.random.default_rng`), so the numbers above are repro
 
 ## Limitations
 
-- **Simulation only:** one 2D route, a linear Kalman filter and abstract position fixes. There is no ocean currents, acoustics or real sensor data.
+- **Simulation only:** one 2D route, a linear Kalman filter and abstract position fixes. There are no ocean currents, acoustics or real sensor data.
 - **One fault per run**, on the velocity sensor only. Position fixes are assumed healthy.
 - **The constant-velocity model struggles on U-turns.** A turn-aware model would change the false-alarm picture for both detectors.
 - **D2's settings were not tuned** (10 s window, 200 trees, fixed feature list). Other learned detectors might behave differently.
